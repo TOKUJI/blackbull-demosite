@@ -1,5 +1,10 @@
 """Integration tests for the BlackBull demo application."""
 
+from blackbull.env import reset_settings_cache
+from blackbull.testing import TestClient
+
+from blackbull_demo.app import create_app
+
 
 class TestHealthEndpoint:
     """Tests for GET /health."""
@@ -34,6 +39,39 @@ class TestDashboard:
         """Dashboard response should be under 10 KB."""
         response = client.get('/')
         assert len(response.content) < 10 * 1024
+
+    def test_dashboard_has_no_dangling_tag(self, client):
+        """Every line of the dashboard must be valid markup."""
+        response = client.get('/')
+        assert not any(line.rstrip().endswith('</') for line in response.text.splitlines())
+
+
+class TestStaticAssets:
+    """Static assets must still be served in the deployed environment."""
+
+    def test_css_is_served_in_production(self, monkeypatch):
+        """Production deliberately disables mounts that have not opted in."""
+        monkeypatch.setenv('BLACKBULL_ENV', 'production')
+        reset_settings_cache()
+        try:
+            with TestClient(create_app()) as client:
+                response = client.get('/static/style.css')
+        finally:
+            reset_settings_cache()
+        assert response.status_code == 200
+        assert 'text/css' in response.headers.get('content-type', '')
+        assert '--bg' in response.text
+
+    def test_favicon_is_served_in_production(self, monkeypatch):
+        monkeypatch.setenv('BLACKBULL_ENV', 'production')
+        reset_settings_cache()
+        try:
+            with TestClient(create_app()) as client:
+                response = client.get('/static/favicon.svg')
+        finally:
+            reset_settings_cache()
+        assert response.status_code == 200
+        assert 'image/svg+xml' in response.headers.get('content-type', '')
 
 
 class TestApiEcho:
@@ -102,11 +140,19 @@ class TestApiMethods:
         response = client.post('/api/methods', content='hello')
         data = response.json()
         assert data['method'] == 'POST'
+        assert data['body_preview'] == 'hello'
+
+    def test_empty_post_has_no_preview(self, client):
+        response = client.post('/api/methods', content='')
+        data = response.json()
+        assert data['method'] == 'POST'
+        assert data['body_preview'] is None
 
     def test_put_method(self, client):
         response = client.put('/api/methods', content='update')
         data = response.json()
         assert data['method'] == 'PUT'
+        assert data['body_preview'] == 'update'
 
     def test_delete_method(self, client):
         response = client.delete('/api/methods')
@@ -290,6 +336,16 @@ class TestRobotsTxt:
     def test_robots_has_sitemap_directive(self, client):
         response = client.get('/robots.txt')
         assert 'Sitemap:' in response.text
+
+    def test_robots_uses_forwarded_host_before_host(self, client):
+        response = client.get('/robots.txt', headers={
+            'Host': 'internal.example', 'X-Forwarded-Host': 'public.example',
+        })
+        assert 'Sitemap: https://public.example/sitemap.xml' in response.text
+
+    def test_robots_falls_back_to_host(self, client):
+        response = client.get('/robots.txt', headers={'Host': 'internal.example'})
+        assert 'Sitemap: https://internal.example/sitemap.xml' in response.text
 
     def test_robots_disallows_api(self, client):
         response = client.get('/robots.txt')

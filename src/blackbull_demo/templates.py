@@ -215,7 +215,7 @@ def render_dashboard(
 <table>
   <thead><tr><th>Time (UTC)</th><th>Method</th><th>Path</th><th>Status</th><th>Proto</th><th>Bytes</th><th>Latency</th></tr></thead>
   <tbody id="bb-recent">
-    {''.join(req_rows) if req_rows else '<tr><td colspan="7" style="color:var(--muted)">No requests yet.</td></tr>'}</
+    {''.join(req_rows) if req_rows else '<tr><td colspan="7" style="color:var(--muted)">No requests yet.</td></tr>'}
   </tbody>
 </table>
 
